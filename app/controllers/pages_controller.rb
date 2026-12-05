@@ -12,7 +12,7 @@ class PagesController < ApplicationController
     "Росбанк" => /росбанк|rosbank/i
   }.freeze
 
-  before_action :authenticate_user!, only: :import
+  before_action :authenticate_user!, only: %i[import financial_insight]
 
   def home
     return unless user_signed_in?
@@ -50,7 +50,37 @@ class PagesController < ApplicationController
     redirect_to import_path, alert: e.record.errors.full_messages.to_sentence
   end
 
+  def financial_insight
+    @from = parse_date(params[:from])
+    @to = parse_date(params[:to])
+    @bank_name = params[:bank_name].presence
+
+    if @from.blank? || @to.blank? || @to < @from
+      return render_financial_insight(error: "Укажите корректный период для анализа.", status: :unprocessable_entity)
+    end
+
+    return render_financial_insight(error: "За выбранный период операций нет.") unless filtered_transactions.exists?
+
+    insight = FinancialInsightGenerator.new(
+      user: current_user,
+      from: @from,
+      to: @to,
+      bank_name: @bank_name
+    ).call
+
+    render_financial_insight(insight:)
+  rescue FinancialInsightGenerator::Error => e
+    Rails.logger.error("Financial insight generation failed: #{e.message}")
+    render_financial_insight(error: e.message, status: :service_unavailable)
+  end
+
   private
+
+  def render_financial_insight(insight: nil, error: nil, status: :ok)
+    render partial: "pages/financial_insight",
+           locals: { insight:, error:, from: @from, to: @to, bank_name: @bank_name },
+           status:
+  end
 
   def validate_upload!
     StatementImporter.new(user: current_user, uploaded_file: params[:statement_file]).send(:validate_file!)

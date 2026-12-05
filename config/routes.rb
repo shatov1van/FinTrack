@@ -12,6 +12,7 @@ Rails.application.routes.draw do
   # Наш новый маршрут: при переходе на /import вызываем экшен import в PagesController
   get "import", to: "pages#import"
   post "import", to: "pages#import"
+  post "financial_insight", to: "pages#financial_insight", as: :financial_insight
   resources :bank_statements, only: :index do
     member do
       post :choose_bank

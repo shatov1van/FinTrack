@@ -39,6 +39,8 @@
       <%= link_to "Весь период", root_path(from: current_user.financial_transactions.minimum(:transaction_date), to: current_user.financial_transactions.maximum(:transaction_date), bank_name: @bank_name), class: "theme-button-primary" %>
     <% end %>
 
+    <%= render "financial_insight", insight: nil, error: nil, from: @from, to: @to, bank_name: @bank_name %>
+
     <!-- 1. БЛОК СВОДКИ (Grid-сетка) -->
     <!-- На мобильных это 1 колонка (grid-cols-1), на экранах от размера 'sm' — 3 колонки (sm:grid-cols-3) -->
     <div class="grid grid-cols-1 gap-5 sm:grid-cols-3 mb-8">
