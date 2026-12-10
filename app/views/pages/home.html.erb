@@ -72,7 +72,7 @@
       </div>
     </div>
 
-    <!-- 2. БЛОК ГРАФИКОВ (Заглушки) -->
+    <!-- 2. БЛОК ГРАФИКОВ -->
     <div class="grid grid-cols-1 gap-5 lg:grid-cols-2 mb-8">
       
       <!-- Заглушка: Диаграмма категорий -->
@@ -94,11 +94,39 @@
         <% end %>
       </div>
 
-      <!-- Заглушка: Динамика баланса -->
-      <div class="bg-white dark:bg-brand-purpleLight shadow rounded-xl p-6 flex flex-col items-center justify-center h-72 border-2 border-dashed border-gray-300 dark:border-gray-600 transition-colors">
-        <svg class="w-12 h-12 text-gray-300 dark:text-gray-500 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z"></path></svg>
-        <span class="text-gray-500 dark:text-gray-300 font-medium">Динамика баланса</span>
-        <span class="text-sm text-gray-400 dark:text-gray-500 mt-2">Линейный график будет добавлен следующим этапом</span>
+      <div class="bg-white dark:bg-brand-purpleLight shadow rounded-xl border border-gray-100 dark:border-brand-purple p-6 min-h-72 transition-colors">
+        <h2 class="font-medium text-gray-900 dark:text-white"><%= @expense_chart_title %></h2>
+        <% if @expense_chart_data.any? { |point| point[:amount].positive? } %>
+          <% chart_left = 78 %>
+          <% chart_top = 24 %>
+          <% chart_width = 670 %>
+          <% chart_height = 160 %>
+          <% chart_bottom = chart_top + chart_height %>
+          <% chart_max = @expense_chart_data.map { |point| point[:amount] }.max %>
+          <% slot_width = chart_width.to_f / @expense_chart_data.length %>
+          <% bar_width = [slot_width * 0.7, 28].min %>
+          <svg id="expense-chart" class="mt-3 w-full text-gray-500 dark:text-gray-300" viewBox="0 0 760 230" role="img" aria-label="<%= @expense_chart_title %>">
+            <% [0, 0.5, 1].each do |fraction| %>
+              <% y = chart_bottom - chart_height * fraction %>
+              <% value = chart_max * fraction %>
+              <line x1="<%= chart_left %>" y1="<%= y %>" x2="<%= chart_left + chart_width %>" y2="<%= y %>" stroke="currentColor" stroke-opacity="0.2" />
+              <text x="<%= chart_left - 8 %>" y="<%= y + 4 %>" text-anchor="end" font-size="11" fill="currentColor"><%= number_to_currency(value, unit: "₽", format: "%n %u", precision: 0, delimiter: " ") %></text>
+            <% end %>
+            <% @expense_chart_data.each_with_index do |point, index| %>
+              <% bar_height = point[:amount] / chart_max * chart_height %>
+              <% x = chart_left + index * slot_width + (slot_width - bar_width) / 2 %>
+              <% y = chart_bottom - bar_height %>
+              <rect x="<%= x %>" y="<%= y %>" width="<%= bar_width %>" height="<%= bar_height %>" rx="3" fill="#f97316">
+                <title><%= point[:date].strftime("%d.%m.%Y") %>: <%= number_to_currency(point[:amount], unit: "₽", format: "%n %u", delimiter: " ", separator: ",") %></title>
+              </rect>
+              <% if (index % @expense_chart_label_interval).zero? || index == @expense_chart_data.length - 1 %>
+                <text x="<%= x + bar_width / 2 %>" y="<%= chart_bottom + 22 %>" text-anchor="middle" font-size="11" fill="currentColor"><%= l(point[:date], format: @expense_chart_date_format) %></text>
+              <% end %>
+            <% end %>
+          </svg>
+        <% else %>
+          <p class="mt-8 text-center text-sm text-gray-500 dark:text-gray-300">За выбранный период расходов нет.</p>
+        <% end %>
       </div>
       <div class="px-6 py-3 flex justify-between text-sm">
         <% if @page > 1 %>
