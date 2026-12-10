@@ -1,7 +1,7 @@
 import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
-  static values = { url: String, interval: { type: Number, default: 2000 } }
+  static values = { interval: { type: Number, default: 2000 } }
 
   connect() {
     this.timer = window.setInterval(() => this.refresh(), this.intervalValue)
@@ -16,7 +16,7 @@ export default class extends Controller {
 
     this.refreshing = true
     try {
-      const response = await fetch(this.urlValue, {
+      const response = await fetch(window.location.href, {
         cache: "no-store",
         headers: { "Accept": "text/html" }
       })

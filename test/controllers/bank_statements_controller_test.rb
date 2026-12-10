@@ -91,14 +91,36 @@ class BankStatementsControllerTest < ActionDispatch::IntegrationTest
 
     get import_url
     assert_response :success
-    assert_select '[data-controller~="polling"][data-polling-url-value]'
+    assert_select '[data-controller~="polling"]'
 
     get bank_statements_url
     assert_response :success
-    assert_select '[data-controller~="polling"][data-polling-url-value]'
+    assert_select '[data-controller~="polling"]'
 
     get root_url
     assert_response :success
-    assert_select 'turbo-frame#dashboard[data-controller~="polling"][data-polling-url-value]'
+    assert_select 'turbo-frame#dashboard[data-controller~="polling"][data-turbo-action="advance"]'
+  end
+
+  test "pagination keeps the selected transaction period in its links" do
+    sign_in users(:one)
+    statement = users(:one).bank_statements.create!(
+      bank_name: "Т-Банк",
+      file_name: "statement.csv",
+      status: "parsed"
+    )
+    11.times do |index|
+      statement.financial_transactions.create!(
+        amount: 10,
+        transaction_type: "expense",
+        transaction_date: Date.new(2026, 10, index + 1),
+        merchant: "Магазин #{index}"
+      )
+    end
+
+    get root_url(from: "2026-10-01", to: "2026-10-31", page: 1)
+
+    assert_response :success
+    assert_select 'a[href*="from=2026-10-01"][href*="to=2026-10-31"][href*="page=2"]'
   end
 end
