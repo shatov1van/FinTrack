@@ -99,7 +99,10 @@ class BankStatementsControllerTest < ActionDispatch::IntegrationTest
 
     get root_url
     assert_response :success
-    assert_select 'turbo-frame#dashboard[data-controller~="polling"][data-turbo-action="advance"]'
+    assert_select 'turbo-frame#dashboard[data-turbo-action="advance"]' do
+      assert_select '[data-controller~="polling"]'
+      assert_select "turbo-frame#financial-insight", count: 0
+    end
   end
 
   test "pagination keeps the selected transaction period in its links" do

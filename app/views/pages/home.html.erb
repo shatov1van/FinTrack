@@ -1,8 +1,6 @@
 <% if user_signed_in? %>
   <turbo-frame id="dashboard"
-               data-controller="polling"
-               data-turbo-action="advance"
-               data-polling-interval-value="5000">
+               data-turbo-action="advance">
   <!-- ========================================== -->
   <!-- ДЭШБОРД (Виден только авторизованным)      -->
   <!-- ========================================== -->
@@ -44,6 +42,7 @@
 
     <%= render "financial_insight", insight: nil, error: nil, from: @from, to: @to, bank_name: @bank_name %>
 
+    <div data-controller="polling" data-polling-interval-value="5000">
     <!-- 1. БЛОК СВОДКИ (Grid-сетка) -->
     <!-- На мобильных это 1 колонка (grid-cols-1), на экранах от размера 'sm' — 3 колонки (sm:grid-cols-3) -->
     <div class="grid grid-cols-1 gap-5 sm:grid-cols-3 mb-8">
@@ -148,6 +147,7 @@
       </div>
     </div>
 
+    </div>
   </div>
   </turbo-frame>
 
