@@ -7,7 +7,10 @@
     <%= link_to "Загрузить выписку", import_path, data: { turbo_frame: "_top" }, class: "theme-button-primary" %>
   </div>
 
-  <div class="theme-card shadow rounded-xl overflow-hidden">
+  <div class="theme-card shadow rounded-xl overflow-hidden"
+       data-controller="polling"
+       data-polling-url-value="<%= bank_statements_path %>"
+       data-polling-interval-value="2000">
     <table class="min-w-full divide-y divide-gray-200">
       <thead class="theme-table-head">
         <tr>

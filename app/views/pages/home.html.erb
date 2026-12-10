@@ -1,5 +1,8 @@
 <% if user_signed_in? %>
-  <turbo-frame id="dashboard">
+  <turbo-frame id="dashboard"
+               data-controller="polling"
+               data-polling-url-value="<%= request.fullpath %>"
+               data-polling-interval-value="5000">
   <!-- ========================================== -->
   <!-- ДЭШБОРД (Виден только авторизованным)      -->
   <!-- ========================================== -->

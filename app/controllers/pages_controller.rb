@@ -34,10 +34,30 @@ class PagesController < ApplicationController
     return unless request.post?
 
     validate_upload!
+    digest = Digest::SHA256.file(params[:statement_file].tempfile.path).hexdigest
+    existing_statement = current_user.bank_statements.find_by(file_digest: digest)
+    if existing_statement
+      raise StatementImporter::Error, "Этот файл уже импортирован." if source_file_available?(existing_statement)
+
+      existing_statement.update!(
+        bank_name: params[:bank_name].presence || existing_statement.bank_name.presence || detect_bank(params[:statement_file]),
+        file_name: params[:statement_file].original_filename,
+        source_format: File.extname(params[:statement_file].original_filename).delete(".").downcase,
+        status: "pending",
+        archived: false,
+        error_message: nil,
+        imported_count: 0,
+        duplicate_count: 0
+      )
+      existing_statement.source_file.attach(params[:statement_file])
+      ParseStatementJob.perform_later(existing_statement)
+      return redirect_to import_path, notice: "Исходный файл восстановлен, повторная обработка запущена."
+    end
+
     statement = current_user.bank_statements.create!(
       bank_name: params[:bank_name].presence || detect_bank(params[:statement_file]),
       file_name: params[:statement_file].original_filename,
-      file_digest: Digest::SHA256.file(params[:statement_file].tempfile.path).hexdigest,
+      file_digest: digest,
       source_format: File.extname(params[:statement_file].original_filename).delete(".").downcase,
       status: "pending"
     )
@@ -84,8 +104,13 @@ class PagesController < ApplicationController
 
   def validate_upload!
     StatementImporter.new(user: current_user, uploaded_file: params[:statement_file]).send(:validate_file!)
-    digest = Digest::SHA256.file(params[:statement_file].tempfile.path).hexdigest
-    raise StatementImporter::Error, "Этот файл уже импортирован." if current_user.bank_statements.exists?(file_digest: digest)
+  end
+
+  def source_file_available?(statement)
+    return false unless statement.source_file.attached?
+
+    blob = statement.source_file.blob
+    blob.service.exist?(blob.key)
   end
 
   def filtered_transactions

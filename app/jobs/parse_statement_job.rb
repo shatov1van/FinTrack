@@ -10,6 +10,11 @@ class ParseStatementJob < ApplicationJob
       )
       StatementImporter.new(user: statement.user, uploaded_file: upload, statement:).process
     end
+  rescue ActiveStorage::FileNotFoundError
+    statement.update!(
+      status: "error",
+      error_message: "Исходный файл отсутствует в хранилище. Загрузите выписку повторно."
+    )
   rescue StatementImporter::Error => e
     statement.update!(status: "error", error_message: e.message)
   rescue StandardError => e

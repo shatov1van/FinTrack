@@ -12,14 +12,24 @@ export default class extends Controller {
   }
 
   async refresh() {
-    const response = await fetch(this.urlValue, {
-      headers: { "Accept": "text/html", "Turbo-Frame": "import-transactions" }
-    })
-    if (!response.ok) return
+    if (this.refreshing || document.hidden || this.element.contains(document.activeElement)) return
 
-    const html = await response.text()
-    const document = new DOMParser().parseFromString(html, "text/html")
-    const next = document.querySelector("[data-controller~='polling']")
-    if (next) this.element.innerHTML = next.innerHTML
+    this.refreshing = true
+    try {
+      const response = await fetch(this.urlValue, {
+        cache: "no-store",
+        headers: { "Accept": "text/html" }
+      })
+      if (!response.ok) throw new Error(`Polling request failed: ${response.status}`)
+
+      const html = await response.text()
+      const page = new DOMParser().parseFromString(html, "text/html")
+      const next = page.querySelector("[data-controller~='polling']")
+      if (next) this.element.innerHTML = next.innerHTML
+    } catch (error) {
+      console.error("Page refresh failed", error)
+    } finally {
+      this.refreshing = false
+    }
   }
 }
