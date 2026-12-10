@@ -49,7 +49,7 @@ class FinancialInsightGenerator
       contents: [ { role: "user", parts: [ { text: prompt } ] } ],
       generationConfig: {
         temperature: 0.3,
-        maxOutputTokens: 800,
+        maxOutputTokens: 1_200,
         responseMimeType: "application/json",
         responseJsonSchema: {
           type: "OBJECT",
@@ -128,12 +128,19 @@ class FinancialInsightGenerator
   def parse_generated_content(response_body)
     response = JSON.parse(response_body)
     candidate = response["candidates"].first if response.is_a?(Hash) && response["candidates"].is_a?(Array)
+    if candidate.is_a?(Hash) && candidate["finishReason"] == "MAX_TOKENS"
+      raise Error, "Gemini обрезал ответ по лимиту токенов. Попробуйте ещё раз."
+    end
+
     content = candidate["content"] if candidate.is_a?(Hash)
-    part = content["parts"].first if content.is_a?(Hash) && content["parts"].is_a?(Array)
-    text = part["text"] if part.is_a?(Hash)
+    parts = content["parts"] if content.is_a?(Hash) && content["parts"].is_a?(Array)
+    text = parts&.filter_map do |part|
+      part["text"] if part.is_a?(Hash) && part["thought"] != true && part["text"].is_a?(String)
+    end&.join
     raise Error, "Gemini вернул пустой или неподдерживаемый ответ." unless text.is_a?(String)
 
-    insight = JSON.parse(text)
+    json_text = text.strip.sub(/\A```(?:json)?\s*/i, "").sub(/\s*```\z/, "")
+    insight = JSON.parse(json_text)
     unless insight.is_a?(Hash) &&
         insight["summary"].is_a?(String) &&
         insight["observations"].is_a?(Array) &&

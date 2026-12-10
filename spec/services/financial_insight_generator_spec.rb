@@ -99,6 +99,50 @@ RSpec.describe FinancialInsightGenerator do
     expect { generator.call }.to raise_error(FinancialInsightGenerator::Error, /HTTP 429/)
   end
 
+  it "parses the final JSON part after Gemini thought parts" do
+    insight_json = {
+      summary: "Расходы стабильны.",
+      observations: [],
+      suggestions: []
+    }.to_json
+    response = Net::HTTPOK.new("1.1", "200", "OK")
+    allow(response).to receive(:body).and_return(
+      {
+        candidates: [
+          {
+            finishReason: "STOP",
+            content: {
+              parts: [
+                { text: "Internal thought text", thought: true },
+                { text: "```json\n#{insight_json}\n```" }
+              ]
+            }
+          }
+        ]
+      }.to_json
+    )
+    allow(http).to receive(:request).and_return(response)
+
+    result = described_class.new(user:, from: Date.current.beginning_of_month, to: Date.current).call
+
+    expect(result).to eq(
+      "summary" => "Расходы стабильны.",
+      "observations" => [],
+      "suggestions" => []
+    )
+  end
+
+  it "reports when Gemini truncates the response at the token limit" do
+    response = Net::HTTPOK.new("1.1", "200", "OK")
+    allow(response).to receive(:body).and_return(
+      { candidates: [ { finishReason: "MAX_TOKENS", content: { parts: [] } } ] }.to_json
+    )
+    allow(http).to receive(:request).and_return(response)
+    generator = described_class.new(user:, from: Date.current.beginning_of_month, to: Date.current)
+
+    expect { generator.call }.to raise_error(FinancialInsightGenerator::Error, /обрезал ответ/)
+  end
+
   it "fails explicitly when the API key is not configured" do
     allow(ENV).to receive(:[]).with("GEMINI_API_KEY").and_return(nil)
     generator = described_class.new(user:, from: Date.current.beginning_of_month, to: Date.current)
