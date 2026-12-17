@@ -6,22 +6,19 @@ RSpec.describe FinancialInsightGenerator do
     BankStatement.create!(user:, bank_name: "Т-Банк", file_name: "statement.csv", status: "completed")
   end
   let(:http) { instance_double(Net::HTTP) }
-  let(:gemini_response) do
+  let(:polza_response) do
     response = Net::HTTPOK.new("1.1", "200", "OK")
     allow(response).to receive(:body).and_return(
       {
-        candidates: [
+        choices: [
           {
-            content: {
-              parts: [
-                {
-                  text: {
-                    summary: "Основная часть расходов приходится на продукты.",
-                    observations: [ "Расходы на продукты составили 1 500 рублей." ],
-                    suggestions: [ "Сравните цены в магазинах." ]
-                  }.to_json
-                }
-              ]
+            finish_reason: "stop",
+            message: {
+              content: {
+                summary: "Основная часть расходов приходится на продукты.",
+                observations: [ "Расходы на продукты составили 1 500 рублей." ],
+                suggestions: [ "Сравните цены в магазинах." ]
+              }.to_json
             }
           }
         ]
@@ -32,12 +29,13 @@ RSpec.describe FinancialInsightGenerator do
 
   before do
     allow(ENV).to receive(:[]).and_call_original
-    allow(ENV).to receive(:[]).with("GEMINI_API_KEY").and_return("test-api-key")
+    allow(ENV).to receive(:[]).with("POLZA_API_KEY").and_return("test-api-key")
+    allow(ENV).to receive(:[]).with("POLZA_MODEL").and_return("openai/gpt-4o-mini")
     allow(Net::HTTP).to receive(:start).and_yield(http)
-    allow(http).to receive(:request).and_return(gemini_response)
+    allow(http).to receive(:request).and_return(polza_response)
   end
 
-  it "sends only period aggregates to Gemini and returns the structured feedback" do
+  it "sends only period aggregates to Polza and returns the structured feedback" do
     category = Category.create!(name: "Продукты", color: "#3b82f6", kind: "expense")
     statement.financial_transactions.create!(
       amount: 1_500,
@@ -67,8 +65,11 @@ RSpec.describe FinancialInsightGenerator do
     )
 
     expect(http).to receive(:request) do |request|
-      expect(request["x-goog-api-key"]).to eq("test-api-key")
-      prompt = JSON.parse(request.body).dig("contents", 0, "parts", 0, "text")
+      expect(request["Authorization"]).to eq("Bearer test-api-key")
+      expect(request.path).to eq("/api/v1/chat/completions")
+      payload = JSON.parse(request.body)
+      expect(payload.fetch("model")).to eq("openai/gpt-4o-mini")
+      prompt = payload.dig("messages", 0, "content")
       expect(prompt).to include("Продукты", "1500.0", "10000.0")
       expect(prompt).not_to include(
         "PRIVATE MERCHANT NAME",
@@ -76,7 +77,7 @@ RSpec.describe FinancialInsightGenerator do
         "99999.0",
         "ANOTHER USERS TRANSACTION"
       )
-      gemini_response
+      polza_response
     end
 
     result = described_class.new(
@@ -90,7 +91,7 @@ RSpec.describe FinancialInsightGenerator do
     expect(result.fetch("suggestions")).to eq([ "Сравните цены в магазинах." ])
   end
 
-  it "raises a clear error when Gemini rejects the request" do
+  it "raises a clear error when Polza rejects the request" do
     response = Net::HTTPTooManyRequests.new("1.1", "429", "Too Many Requests")
     allow(http).to receive(:request).and_return(response)
 
@@ -99,7 +100,7 @@ RSpec.describe FinancialInsightGenerator do
     expect { generator.call }.to raise_error(FinancialInsightGenerator::Error, /HTTP 429/)
   end
 
-  it "parses the final JSON part after Gemini thought parts" do
+  it "parses a JSON response wrapped in a code fence" do
     insight_json = {
       summary: "Расходы стабильны.",
       observations: [],
@@ -108,14 +109,11 @@ RSpec.describe FinancialInsightGenerator do
     response = Net::HTTPOK.new("1.1", "200", "OK")
     allow(response).to receive(:body).and_return(
       {
-        candidates: [
+        choices: [
           {
-            finishReason: "STOP",
-            content: {
-              parts: [
-                { text: "Internal thought text", thought: true },
-                { text: "```json\n#{insight_json}\n```" }
-              ]
+            finish_reason: "stop",
+            message: {
+              content: "```json\n#{insight_json}\n```"
             }
           }
         ]
@@ -132,10 +130,10 @@ RSpec.describe FinancialInsightGenerator do
     )
   end
 
-  it "reports when Gemini truncates the response at the token limit" do
+  it "reports when Polza truncates the response at the token limit" do
     response = Net::HTTPOK.new("1.1", "200", "OK")
     allow(response).to receive(:body).and_return(
-      { candidates: [ { finishReason: "MAX_TOKENS", content: { parts: [] } } ] }.to_json
+      { choices: [ { finish_reason: "length", message: { content: "" } } ] }.to_json
     )
     allow(http).to receive(:request).and_return(response)
     generator = described_class.new(user:, from: Date.current.beginning_of_month, to: Date.current)
@@ -144,9 +142,16 @@ RSpec.describe FinancialInsightGenerator do
   end
 
   it "fails explicitly when the API key is not configured" do
-    allow(ENV).to receive(:[]).with("GEMINI_API_KEY").and_return(nil)
+    allow(ENV).to receive(:[]).with("POLZA_API_KEY").and_return(nil)
     generator = described_class.new(user:, from: Date.current.beginning_of_month, to: Date.current)
 
-    expect { generator.call }.to raise_error(FinancialInsightGenerator::Error, /GEMINI_API_KEY/)
+    expect { generator.call }.to raise_error(FinancialInsightGenerator::Error, /POLZA_API_KEY/)
+  end
+
+  it "fails explicitly when the model is not configured" do
+    allow(ENV).to receive(:[]).with("POLZA_MODEL").and_return(nil)
+    generator = described_class.new(user:, from: Date.current.beginning_of_month, to: Date.current)
+
+    expect { generator.call }.to raise_error(FinancialInsightGenerator::Error, /POLZA_MODEL/)
   end
 end

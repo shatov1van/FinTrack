@@ -6,8 +6,7 @@ require "uri"
 class FinancialInsightGenerator
   class Error < StandardError; end
 
-  API_ENDPOINT = "https://generativelanguage.googleapis.com".freeze
-  DEFAULT_MODEL = "gemini-3.8-flash".freeze
+  API_ENDPOINT = "https://polza.ai/api/v1/chat/completions".freeze
   MAX_CATEGORIES = 8
 
   def initialize(user:, from:, to:, bank_name: nil)
@@ -18,47 +17,55 @@ class FinancialInsightGenerator
   end
 
   def call
-    api_key = ENV["GEMINI_API_KEY"].presence
-    raise Error, "Не настроен GEMINI_API_KEY. Добавьте ключ Gemini в переменные приложения." unless api_key
+    api_key = ENV["POLZA_API_KEY"].presence
+    raise Error, "Не настроен POLZA_API_KEY. Добавьте ключ Polza.ai в переменные приложения." unless api_key
 
-    response = perform_request(api_key)
-    raise Error, "Gemini API вернул ошибку (HTTP #{response.code}). Проверьте ключ, модель и лимиты API." unless response.is_a?(Net::HTTPSuccess)
+    model = ENV["POLZA_MODEL"].presence
+    raise Error, "Не настроен POLZA_MODEL. Укажите ID модели из каталога Polza.ai." unless model
+
+    response = perform_request(api_key, model)
+    raise Error, "Polza API вернул ошибку (HTTP #{response.code}). Проверьте ключ, модель и лимиты API." unless response.is_a?(Net::HTTPSuccess)
 
     parse_generated_content(response.body)
   rescue Net::OpenTimeout, Net::ReadTimeout, SocketError, SystemCallError, OpenSSL::SSL::SSLError => e
-    raise Error, "Не удалось связаться с Gemini API (#{e.class}). Попробуйте позже."
+    raise Error, "Не удалось связаться с Polza API (#{e.class}). Попробуйте позже."
   end
 
   private
 
-  def perform_request(api_key)
-    model = ENV["GEMINI_MODEL"].presence || DEFAULT_MODEL
-    uri = URI("#{API_ENDPOINT}/v1beta/models/#{URI.encode_www_form_component(model)}:generateContent")
+  def perform_request(api_key, model)
+    uri = URI(API_ENDPOINT)
     request = Net::HTTP::Post.new(uri)
     request["Content-Type"] = "application/json"
-    request["x-goog-api-key"] = api_key
-    request.body = request_body
+    request["Authorization"] = "Bearer #{api_key}"
+    request.body = request_body(model)
 
     Net::HTTP.start(uri.host, uri.port, use_ssl: true, open_timeout: 5, read_timeout: 30) do |http|
       http.request(request)
     end
   end
 
-  def request_body
+  def request_body(model)
     {
-      contents: [ { role: "user", parts: [ { text: prompt } ] } ],
-      generationConfig: {
-        temperature: 0.3,
-        maxOutputTokens: 1_200,
-        responseMimeType: "application/json",
-        responseJsonSchema: {
-          type: "OBJECT",
-          properties: {
-            summary: { type: "STRING" },
-            observations: { type: "ARRAY", items: { type: "STRING" } },
-            suggestions: { type: "ARRAY", items: { type: "STRING" } }
-          },
-          required: %w[summary observations suggestions]
+      model:,
+      messages: [ { role: "user", content: prompt } ],
+      temperature: 0.3,
+      max_tokens: 1_200,
+      response_format: {
+        type: "json_schema",
+        json_schema: {
+          name: "financial_insight",
+          strict: true,
+          schema: {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              summary: { type: "string" },
+              observations: { type: "array", items: { type: "string" } },
+              suggestions: { type: "array", items: { type: "string" } }
+            },
+            required: %w[summary observations suggestions]
+          }
         }
       }
     }.to_json
@@ -127,17 +134,14 @@ class FinancialInsightGenerator
 
   def parse_generated_content(response_body)
     response = JSON.parse(response_body)
-    candidate = response["candidates"].first if response.is_a?(Hash) && response["candidates"].is_a?(Array)
-    if candidate.is_a?(Hash) && candidate["finishReason"] == "MAX_TOKENS"
-      raise Error, "Gemini обрезал ответ по лимиту токенов. Попробуйте ещё раз."
+    choice = response["choices"].first if response.is_a?(Hash) && response["choices"].is_a?(Array)
+    if choice.is_a?(Hash) && %w[length max_tokens].include?(choice["finish_reason"])
+      raise Error, "Polza обрезала ответ по лимиту токенов. Попробуйте ещё раз."
     end
 
-    content = candidate["content"] if candidate.is_a?(Hash)
-    parts = content["parts"] if content.is_a?(Hash) && content["parts"].is_a?(Array)
-    text = parts&.filter_map do |part|
-      part["text"] if part.is_a?(Hash) && part["thought"] != true && part["text"].is_a?(String)
-    end&.join
-    raise Error, "Gemini вернул пустой или неподдерживаемый ответ." unless text.is_a?(String)
+    message = choice["message"] if choice.is_a?(Hash)
+    text = message["content"] if message.is_a?(Hash)
+    raise Error, "Polza вернула пустой или неподдерживаемый ответ." unless text.is_a?(String)
 
     json_text = text.strip.sub(/\A```(?:json)?\s*/i, "").sub(/\s*```\z/, "")
     insight = JSON.parse(json_text)
@@ -146,7 +150,7 @@ class FinancialInsightGenerator
         insight["observations"].is_a?(Array) &&
         insight["suggestions"].is_a?(Array) &&
         (insight["observations"] + insight["suggestions"]).all? { |item| item.is_a?(String) }
-      raise Error, "Gemini вернул ответ в неожиданном формате. Попробуйте ещё раз."
+      raise Error, "Polza вернула ответ в неожиданном формате. Попробуйте ещё раз."
     end
 
     {
@@ -155,6 +159,6 @@ class FinancialInsightGenerator
       "suggestions" => insight["suggestions"].first(5).map { |item| item.first(500) }
     }
   rescue JSON::ParserError
-    raise Error, "Gemini вернул ответ в неподдерживаемом формате. Попробуйте ещё раз."
+    raise Error, "Polza вернула ответ в неподдерживаемом формате. Попробуйте ещё раз."
   end
 end
